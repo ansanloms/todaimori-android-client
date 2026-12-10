@@ -311,9 +311,14 @@ class MainActivity : Activity() {
         }
     }
 
+    // 前回描いた一覧。同じなら作り直さない (押している途中の操作を取り消さないため)。
+    private var renderedListeners: List<Listener>? = null
+
     private fun renderListeners() {
-        listenerRows.removeAllViews()
         val listeners = Listeners.all(this)
+        if (listeners == renderedListeners) return
+        renderedListeners = listeners
+        listenerRows.removeAllViews()
         if (listeners.isEmpty()) {
             listenerRows.addView(TextView(this).apply {
                 text = "まだ無い。出来事が起きたときに server へ送るプロンプトを登録すると、返ってきた文を読み上げる。"
@@ -541,7 +546,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // listener は worker の thread から呼ばれる。
-        GuideService.listener = { runOnUiThread { render() } }
+        GuideService.listener = {
+            runOnUiThread {
+                render()
+                renderListeners()
+            }
+        }
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
         render()
         renderListeners()

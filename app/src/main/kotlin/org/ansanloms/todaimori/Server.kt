@@ -12,6 +12,14 @@ sealed class ConversationResult {
     class Failed(val status: Int) : ConversationResult()
 }
 
+sealed class InputResult {
+    object Accepted : InputResult()
+
+    object NotFound : InputResult()
+
+    class Failed(val status: Int) : InputResult()
+}
+
 object Server {
     private const val TIMEOUT_MILLIS = 10_000
 
@@ -60,6 +68,28 @@ object Server {
         (JSONObject(body).opt("detail") as? String).orEmpty().isNotEmpty()
     } catch (e: org.json.JSONException) {
         false
+    }
+
+    fun postInput(id: String, text: String): InputResult {
+        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id/inputs").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = TIMEOUT_MILLIS
+            conn.readTimeout = TIMEOUT_MILLIS
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use {
+                it.write(JSONObject().put("text", text).put("synthetic", true).toString().toByteArray())
+            }
+            return when (val status = conn.responseCode) {
+                202 -> InputResult.Accepted
+                // getConversation と同じく、detail を持つ 404 だけを会話が無いとみなす。
+                404 -> if (hasDetail(conn)) InputResult.NotFound else InputResult.Failed(status)
+                else -> InputResult.Failed(status)
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     fun deleteConversation(id: String): Int {

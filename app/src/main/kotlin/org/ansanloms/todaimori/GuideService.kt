@@ -25,9 +25,17 @@ class GuideService : Service() {
     private var nextMessageId = FIRST_MESSAGE_ID
     private lateinit var speaker: Speaker
 
+    // sender thread と receive / onStartCommand の間で共有する。pendingEvents と connected は senderLock の中でだけ読み書きする。
+    private val senderLock = Object()
+    private val pendingEvents = LinkedHashSet<Event>()
+    private var connected = false
+    private val sender = Thread({ runSender() }, "todaimori-sender")
+
     override fun onCreate() {
         super.onCreate()
         speaker = Speaker(this)
+        sender.start()
+        instance = this
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -61,6 +69,10 @@ class GuideService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_EVENT) {
+            Event.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_EVENT) }?.let { fire(it) }
+        }
+
         if (worker == null) {
             // 再起動後も残っている案内の ID と重ならないよう、その次から採番する。
             nextMessageId = messageNotifications(manager).maxOfOrNull { it.id + 1 } ?: FIRST_MESSAGE_ID
@@ -70,6 +82,7 @@ class GuideService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         // keep-alive で readLine が timeout せず、HTTP 実装が割り込みの flag を消すこともあるため、停止は flag で伝える。
         synchronized(notifyLock) {
             stopping = true
@@ -78,11 +91,62 @@ class GuideService : Service() {
         }
         listener?.invoke()
         speaker.close()
+        synchronized(senderLock) {
+            pendingEvents.clear()
+            senderLock.notifyAll()
+        }
+        sender.interrupt()
         worker?.interrupt()
         // 読み取りで止まっている thread は interrupt では抜けないため、接続を閉じて例外で抜けさせる。
         connection?.disconnect()
         worker = null
         super.onDestroy()
+    }
+
+    // 出来事を溜めるだけで、送るのは sender thread。SSE がつながるまでは送らない。
+    // StartReceiver の thread からも呼ばれる。stopping と pendingEvents は senderLock の中で見る。
+    fun fire(event: Event) {
+        synchronized(senderLock) {
+            if (stopping) return
+            pendingEvents.add(event)
+            senderLock.notifyAll()
+        }
+    }
+
+    private fun runSender() {
+        while (true) {
+            val event = synchronized(senderLock) {
+                try {
+                    while (!stopping && !(connected && pendingEvents.isNotEmpty())) senderLock.wait()
+                } catch (e: InterruptedException) {
+                    return
+                }
+                if (stopping) return
+                val first = pendingEvents.first()
+                pendingEvents.remove(first)
+                first
+            }
+            for (listener in Listeners.all(this).filter { it.event == event }) {
+                if (stopping) return
+                try {
+                    when (val result = Server.postInput(listener.conversationId, listener.prompt)) {
+                        InputResult.Accepted -> {}
+                        InputResult.NotFound -> {
+                            if (stopping) return
+                            Listeners.removeByConversation(this, listener.conversationId)
+                            GuideService.listener?.invoke()
+                        }
+                        is InputResult.Failed ->
+                            Log.w(TAG, "入力を送れなかった: ${listener.conversationId} ${result.status}")
+                    }
+                } catch (e: InterruptedException) {
+                    return
+                } catch (e: Exception) {
+                    if (stopping) return
+                    Log.w(TAG, "入力を送れなかった: ${listener.conversationId}", e)
+                }
+            }
+        }
     }
 
     private fun run() {
@@ -140,6 +204,11 @@ class GuideService : Service() {
             if (conn.responseCode != 200) throw java.io.IOException("GET events: ${conn.responseCode}")
             update("")
             Log.i(TAG, "SSE: 接続した")
+            // 応答を得た後に送るため、この時点から溜めた出来事を流す。
+            synchronized(senderLock) {
+                connected = true
+                senderLock.notifyAll()
+            }
             var lastElapsed = SystemClock.elapsedRealtime()
             var lastUptime = SystemClock.uptimeMillis()
             // 経過は眠っている間も進み、動いていた時間は止まる。差で眠っていたかを見分ける。
@@ -169,6 +238,7 @@ class GuideService : Service() {
                 throw e
             }
         } finally {
+            synchronized(senderLock) { connected = false }
             conn.disconnect()
             connection = null
         }
@@ -177,8 +247,20 @@ class GuideService : Service() {
     private fun handle(data: String) {
         val text = try {
             val event = JSONObject(data)
-            if (event.getString("type") != "message.posted") return
-            if (event.getJSONObject("conversation").getString("id") != BuildConfig.CONVERSATION_ID) return
+            val id = event.getJSONObject("conversation").getString("id")
+            when (event.getString("type")) {
+                "message.posted" -> if (id != BuildConfig.CONVERSATION_ID) return
+                "message.created" -> if (Listeners.all(this).none { it.conversationId == id }) return
+                "failure" -> {
+                    if (Listeners.all(this).any { it.conversationId == id }) {
+                        val failure = event.getJSONObject("failure")
+                        val detail = failure.optString("detail").ifEmpty { failure.optString("title") }
+                        Log.w(TAG, "会話の実行が失敗した: $id $detail")
+                    }
+                    return
+                }
+                else -> return
+            }
             event.getJSONObject("message").getString("text")
         } catch (e: org.json.JSONException) {
             return
@@ -267,6 +349,9 @@ class GuideService : Service() {
         @Volatile var current: String? = null
         @Volatile var listener: (() -> Unit)? = null
 
+        // 動いている service。onCreate で入れ、onDestroy で外す。
+        @Volatile var instance: GuideService? = null
+
         // 起動を拒まれたとき true。onDestroy が current を null に戻すので、current とは別に持つ。
         @Volatile var startRefused: Boolean = false
 
@@ -278,6 +363,8 @@ class GuideService : Service() {
         private const val SUMMARY_ID = 2
         private const val FIRST_MESSAGE_ID = 100
         private const val MAX_MESSAGES = 20
+        const val ACTION_EVENT = "org.ansanloms.todaimori.EVENT"
+        const val EXTRA_EVENT = "event"
         private const val ACTION_STOP = "org.ansanloms.todaimori.STOP"
         private const val CONNECT_TIMEOUT_MILLIS = 10_000
         private const val READ_TIMEOUT_MILLIS = 45_000
