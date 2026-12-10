@@ -3,16 +3,25 @@ package org.ansanloms.todaimori
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import org.json.JSONObject
 
 class GuideService : Service() {
@@ -31,9 +40,51 @@ class GuideService : Service() {
     private var connected = false
     private val sender = Thread({ runSender() }, "todaimori-sender")
 
+    // 時報の alarm の設定・取り消しと stopping の判定を直列にする。onDestroy の後に alarm が残らないようにする。
+    private val alarmLock = Any()
+    // 入れてある alarm の時刻。入れていなければ null。alarmLock の中でだけ読み書きする。
+    private var hourlyAt: Long? = null
+    private lateinit var hourlyWakeLock: PowerManager.WakeLock
+    private val hourlyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // onReceive が戻ると AlarmManager の wake lock が外れるため、送信の thread が動くあいだ CPU を起こしておく。
+            // 送信の完了は伝わらないので、解放は時間切れに任せる。
+            hourlyWakeLock.acquire(WAKE_LOCK_MILLIS)
+            // fire が例外を投げても hourlyAt が古いまま残らないよう、入れ直しを先に行う。
+            synchronized(alarmLock) {
+                hourlyAt = null
+                // 受けた直後に時計が少し戻っていても同じ正時を入れ直さないよう、1 分後を基準にする。
+                scheduleHourly(System.currentTimeMillis() + 60_000)
+            }
+            fire(Event.HOURLY)
+        }
+    }
+    // 時計やタイムゾーンが変わったら、入れてある alarm を捨てて入れ直す。
+    private val timeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            synchronized(alarmLock) {
+                hourlyAt = null
+                scheduleHourly()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         speaker = Speaker(this)
+        hourlyWakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "todaimori:hourly")
+            .also { it.setReferenceCounted(false) }
+        registerReceiver(hourlyReceiver, IntentFilter(ACTION_HOURLY), Context.RECEIVER_NOT_EXPORTED)
+        // system の broadcast は、特権 app 由来のものが NOT_EXPORTED では届かない。この 2 つは保護された broadcast で、system しか送れない。
+        registerReceiver(
+            timeChangeReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            },
+            Context.RECEIVER_EXPORTED,
+        )
         sender.start()
         instance = this
     }
@@ -69,6 +120,8 @@ class GuideService : Service() {
             return START_NOT_STICKY
         }
 
+        scheduleHourly()
+
         if (intent?.action == ACTION_EVENT) {
             Event.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_EVENT) }?.let { fire(it) }
         }
@@ -89,6 +142,14 @@ class GuideService : Service() {
             getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
             current = null
         }
+        // stopping を立てた後に取り消すので、これ以後の scheduleHourly は alarm を入れない。
+        synchronized(alarmLock) {
+            getSystemService(AlarmManager::class.java).cancel(hourlyPendingIntent())
+            hourlyAt = null
+        }
+        unregisterReceiver(hourlyReceiver)
+        unregisterReceiver(timeChangeReceiver)
+        if (hourlyWakeLock.isHeld) hourlyWakeLock.release()
         listener?.invoke()
         speaker.close()
         synchronized(senderLock) {
@@ -113,6 +174,39 @@ class GuideService : Service() {
         }
     }
 
+    // どの thread からも呼べる。入れてある alarm は動かさない。遅れて届いていない alarm を次の正時へ置き換えると、時報が 1 回飛ぶ。
+    // base は次の正時を数え始める時刻。
+    fun scheduleHourly(base: Long = System.currentTimeMillis()) {
+        synchronized(alarmLock) {
+            if (stopping) return
+            val alarmManager = getSystemService(AlarmManager::class.java)
+            val pendingIntent = hourlyPendingIntent()
+            if (Listeners.all(this).none { it.event == Event.HOURLY }) {
+                alarmManager.cancel(pendingIntent)
+                hourlyAt = null
+                return
+            }
+            if (hourlyAt != null) return
+            val at = ZonedDateTime.ofInstant(Instant.ofEpochMilli(base), ZoneId.systemDefault())
+                .truncatedTo(ChronoUnit.HOURS).plusHours(1).toInstant().toEpochMilli()
+            if (alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+            } else {
+                Log.w(TAG, "正確な alarm が許可されていない。時報は正時からずれることがある")
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+            }
+            hourlyAt = at
+        }
+    }
+
+    private fun hourlyPendingIntent(): PendingIntent =
+        PendingIntent.getBroadcast(
+            this,
+            0,
+            Intent(ACTION_HOURLY).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
     private fun runSender() {
         while (true) {
             val event = synchronized(senderLock) {
@@ -134,6 +228,7 @@ class GuideService : Service() {
                         InputResult.NotFound -> {
                             if (stopping) return
                             Listeners.removeByConversation(this, listener.conversationId)
+                            scheduleHourly()
                             GuideService.listener?.invoke()
                         }
                         is InputResult.Failed ->
@@ -365,10 +460,12 @@ class GuideService : Service() {
         private const val MAX_MESSAGES = 20
         const val ACTION_EVENT = "org.ansanloms.todaimori.EVENT"
         const val EXTRA_EVENT = "event"
+        private const val ACTION_HOURLY = "org.ansanloms.todaimori.HOURLY"
         private const val ACTION_STOP = "org.ansanloms.todaimori.STOP"
         private const val CONNECT_TIMEOUT_MILLIS = 10_000
         private const val READ_TIMEOUT_MILLIS = 45_000
         private const val RETRY_MILLIS = 5_000L
+        private const val WAKE_LOCK_MILLIS = 30_000L
         // server の keep-alive は 15 秒ごと。1 回分の遅れが見えるよう 20 秒にする。
         private const val GAP_LOG_MILLIS = 20_000L
     }

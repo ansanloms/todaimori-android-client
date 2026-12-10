@@ -390,6 +390,7 @@ class MainActivity : Activity() {
                 pruning = false
             }
             if (removed) {
+                GuideService.instance?.scheduleHourly()
                 runOnUiThread {
                     if (isDestroyed || isFinishing) return@runOnUiThread
                     renderListeners()
