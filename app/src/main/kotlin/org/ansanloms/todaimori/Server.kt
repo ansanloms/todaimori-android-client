@@ -4,6 +4,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
+sealed class ConversationResult {
+    class Found(val config: JSONObject) : ConversationResult()
+
+    object NotFound : ConversationResult()
+
+    class Failed(val status: Int) : ConversationResult()
+}
+
 object Server {
     private const val TIMEOUT_MILLIS = 10_000
 
@@ -19,6 +27,47 @@ object Server {
             conn.outputStream.use {
                 it.write(JSONObject().put("config", config).toString().toByteArray())
             }
+            return conn.responseCode
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun getConversation(id: String): ConversationResult {
+        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = TIMEOUT_MILLIS
+            conn.readTimeout = TIMEOUT_MILLIS
+            return when (val status = conn.responseCode) {
+                200 -> try {
+                    val body = conn.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
+                    ConversationResult.Found(JSONObject(body).getJSONObject("config"))
+                } catch (e: org.json.JSONException) {
+                    ConversationResult.Failed(status)
+                }
+                // 経路の無い server の 404 を「会話が無い」と読んでリスナを消さないよう、detail を持つ 404 だけを会話が無いとみなす。
+                404 -> if (hasDetail(conn)) ConversationResult.NotFound else ConversationResult.Failed(status)
+                else -> ConversationResult.Failed(status)
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun hasDetail(conn: HttpURLConnection): Boolean = try {
+        val body = conn.errorStream?.use { it.readBytes() }?.toString(Charsets.UTF_8) ?: ""
+        (JSONObject(body).opt("detail") as? String).orEmpty().isNotEmpty()
+    } catch (e: org.json.JSONException) {
+        false
+    }
+
+    fun deleteConversation(id: String): Int {
+        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "DELETE"
+            conn.connectTimeout = TIMEOUT_MILLIS
+            conn.readTimeout = TIMEOUT_MILLIS
             return conn.responseCode
         } finally {
             conn.disconnect()

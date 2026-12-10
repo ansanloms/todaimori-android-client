@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var bluetoothPermissionRow: Row
     private lateinit var notificationRow: Row
     private lateinit var batteryRow: Row
+    private lateinit var listenerRows: LinearLayout
 
     private val guideToggled = android.widget.CompoundButton.OnCheckedChangeListener { _, checked ->
         if (checked) {
@@ -144,6 +145,23 @@ class MainActivity : Activity() {
             )
         }
         content.addView(check, cardParams())
+
+        val listeners = card("イベントリスナ")
+        listenerRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listeners.addView(listenerRows)
+        listeners.addView(Button(this).apply {
+            text = "追加"
+            isAllCaps = false
+            stateListAnimator = null
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(ACCENT)
+            background = shape(0, 22, ACCENT, 1)
+            setOnClickListener { startActivity(Intent(this@MainActivity, ListenerEditActivity::class.java)) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+        content.addView(listeners, cardParams())
 
         val voice = card("声")
         addSpeakerPicker(voice)
@@ -291,6 +309,88 @@ class MainActivity : Activity() {
         } else {
             setRow(batteryRow, "!", WARN, null)
         }
+    }
+
+    private fun renderListeners() {
+        listenerRows.removeAllViews()
+        val listeners = Listeners.all(this)
+        if (listeners.isEmpty()) {
+            listenerRows.addView(TextView(this).apply {
+                text = "まだ無い。出来事が起きたときに server へ送るプロンプトを登録すると、返ってきた文を読み上げる。"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(TEXT_SUB)
+                setLineSpacing(0f, 1.3f)
+                setPadding(0, dp(8), 0, dp(4))
+            })
+            return
+        }
+        listeners.forEachIndexed { index, listener ->
+            if (index > 0) addDivider(listenerRows)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(68)
+                setOnClickListener {
+                    startActivity(
+                        Intent(this@MainActivity, ListenerEditActivity::class.java)
+                            .putExtra(ListenerEditActivity.EXTRA_KEY, listener.key),
+                    )
+                }
+            }
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this).apply {
+                text = listener.event.label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(TEXT)
+            })
+            texts.addView(TextView(this).apply {
+                text = listener.prompt.trim().lines().firstOrNull() ?: ""
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(TEXT_SUB)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = "›"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTextColor(OFF_MARK)
+            })
+            listenerRows.addView(row)
+        }
+    }
+
+    @Volatile
+    private var pruning = false
+
+    // server に無い会話のリスナは消す。404 以外の失敗では消さない。
+    private fun pruneListeners() {
+        if (pruning) return
+        pruning = true
+        Thread({
+            var removed = false
+            try {
+                Listeners.all(this).map { it.conversationId }.distinct().forEach { id ->
+                    val result = try {
+                        Server.getConversation(id)
+                    } catch (e: IOException) {
+                        null
+                    }
+                    if (result is ConversationResult.NotFound) {
+                        Listeners.removeByConversation(this, id)
+                        removed = true
+                    }
+                }
+            } finally {
+                pruning = false
+            }
+            if (removed) {
+                runOnUiThread {
+                    if (isDestroyed || isFinishing) return@runOnUiThread
+                    renderListeners()
+                }
+            }
+        }, "todaimori-listener-prune").start()
     }
 
     private fun startGuide() {
@@ -444,6 +544,8 @@ class MainActivity : Activity() {
         GuideService.listener = { runOnUiThread { render() } }
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
         render()
+        renderListeners()
+        pruneListeners()
     }
 
     override fun onPause() {
