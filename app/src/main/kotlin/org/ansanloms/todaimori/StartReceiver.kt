@@ -23,6 +23,8 @@ class StartReceiver : BroadcastReceiver() {
         } catch (e: ForegroundServiceStartNotAllowedException) {
             // 電池の最適化から外していないと、背景からは始められない。
             Log.w("todaimori", "背景から始められない", e)
+            GuideService.startRefused = true
+            GuideService.listener?.invoke()
         }
     }
 }
