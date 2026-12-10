@@ -22,6 +22,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ListenerEditActivity"
+            android:theme="@style/Theme.Todaimori"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="false" />
+
         <service
             android:name=".GuideService"
             android:exported="false"
