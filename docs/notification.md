@@ -1,31 +1,44 @@
 # 通知の仕組み
 
-app がどの会話の、どのイベントを利用者へ通知するかをまとめる。記述は `30492dc` の時点のものである。
+app がどの会話の、どのイベントを利用者へ通知するかをまとめる。記述はイベントリスナの発火と応答の読み上げを入れた時点のものである。
 
 ## 通知に使う会話
 
-app が通知するのは、id が `android:guide` の会話 1 つだけである。
+app が通知する会話は 2 種類ある。固定の `android:guide` と、利用者が画面で登録したイベントリスナの会話である。
+
+### android:guide
 
 - id は `app/build.gradle.kts` に書いた固定値で、実行時に変える手段は無い。
 - 会話は app が用意する。server へつなぐたびに `PUT /conversations/android:guide` を送る。
 - app はこの会話へ入力も文も送らない。会話に文を載せるのは app の外である。[#6](https://github.com/ansanloms/todaimori-android-client/issues/6) によると、旅行の決行中の案内は別の client が回す定期実行から届いている。
 - この会話で実行は起きない。会話を作るときに `model` と `effort` を渡しているが、使われない。
 
+### イベントリスナの会話
+
+- 会話は、利用者が画面でリスナを登録するときに決まる。id の欄には app が発行した値が入っており、利用者が書き換えられる。
+- 会話の設定 (`model`・`effort`・システムプロンプト) も同じ画面で決める。設定は server の会話が持ち、app の外からも書き換えられる。
+- 出来事が起きると、app はその出来事に登録されたリスナの会話へ、登録したプロンプトを入力として送る。出来事は今のところ、Bluetooth の音声機器 (A2DP) をつないだことだけである。
+- server との接続が切れているあいだに起きた出来事は、つなぎ直してから送る。理由: 先に送ると、応答のイベントを受け取れない。
+- 入力を送った会話が server に無いときは、app がそのリスナを端末から消す。ほかの失敗では消さず、入力も送り直さない。
+
 server の URL は `local.properties` の `todaimori.serverUrl` で決まる。
 
 ## 通知するイベント
 
-app は server の `GET /events` を受け続け、次の 2 つを満たすイベントだけを通知する。
+app は server の `GET /events` を受け続け、次のどちらかを満たすイベントだけを通知する。
 
-- `type` が `message.posted` である
-- `conversation.id` が `android:guide` である
+- `type` が `message.posted` で、`conversation.id` が `android:guide` である
+- `type` が `message.created` で、`conversation.id` が登録されたリスナのどれかの会話である
 
 通知する文はイベントの `message.text` である。文の中の `{表示|よみ}` は画面には表示の側を出し、音声では読みの側を読む。
 
+リスナの会話の `message.created` は、app が送った入力の応答に限らない。その会話のものはすべて通知する。
+
 次のイベントは通知しない。
 
-- ほかの会話のイベント
-- `android:guide` の会話の、`message.posted` 以外のイベント。実行の応答 (`message.created`) もここに入る。
+- 上の 2 つに当たらない会話のイベント
+- `android:guide` の会話の、`message.posted` 以外のイベント
+- リスナの会話の実行の失敗 (`failure`)。ログに残すだけである。
 
 server との接続が切れているあいだに載った文は、つなぎ直しても通知しない。
 

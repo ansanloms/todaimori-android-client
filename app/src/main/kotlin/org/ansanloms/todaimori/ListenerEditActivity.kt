@@ -404,6 +404,10 @@ class ListenerEditActivity : Activity() {
     }
 
     private fun confirmClear() {
+        val saved = original ?: return
+        if (idField.text.toString().trim() != saved.conversationId) {
+            return showMessage("会話の id を変えたときは、先に保存してくれ")
+        }
         AlertDialog.Builder(this)
             .setMessage("この会話の文脈を消す。設定は残る")
             .setPositiveButton("消す") { _, _ -> clearContext() }
@@ -414,9 +418,6 @@ class ListenerEditActivity : Activity() {
     private fun clearContext() {
         val saved = original ?: return
         val id = saved.conversationId
-        if (idField.text.toString().trim() != id) {
-            return showMessage("会話の id を変えたときは、先に保存してくれ")
-        }
         showMessage(null)
         setBusy(true)
         Thread({
