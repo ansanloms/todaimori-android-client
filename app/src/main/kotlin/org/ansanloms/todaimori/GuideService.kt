@@ -110,26 +110,22 @@ class GuideService : Service() {
 
     // 会話が無いと messages が 404 になる。この会話では実行を起こさないので config の値は使われない。
     private fun ensureConversation() {
-        val url = "${BuildConfig.SERVER_URL}/conversations/${BuildConfig.CONVERSATION_ID}"
-        val conn = URL(url).openConnection() as HttpURLConnection
-        connection = conn
+        val config = JSONObject().put("model", "haiku").put("effort", "low")
         try {
-            if (stopping) return
-            conn.requestMethod = "PUT"
-            conn.connectTimeout = CONNECT_TIMEOUT_MILLIS
-            conn.readTimeout = CONNECT_TIMEOUT_MILLIS
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use {
-                it.write("""{"config":{"model":"haiku","effort":"low"}}""".toByteArray())
+            val code = Server.putConversation(BuildConfig.CONVERSATION_ID, config) {
+                connection = it
+                // PUT を出す前に止まっていたら、onOpen から例外で抜ける。
+                if (stopping) throw StoppedException()
             }
-            val code = conn.responseCode
             if (code != 200 && code != 201) throw java.io.IOException("PUT conversation: $code")
+        } catch (e: StoppedException) {
+            return
         } finally {
-            conn.disconnect()
             connection = null
         }
     }
+
+    private class StoppedException : RuntimeException()
 
     private fun receive() {
         val conn = URL("${BuildConfig.SERVER_URL}/events").openConnection() as HttpURLConnection

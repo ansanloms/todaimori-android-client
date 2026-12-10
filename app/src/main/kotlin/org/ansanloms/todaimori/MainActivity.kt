@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -114,8 +113,8 @@ class MainActivity : Activity() {
         guideCard.addView(guideText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         guideSwitch = Switch(this).apply {
             val checkedState = intArrayOf(android.R.attr.state_checked)
-            thumbTintList = ColorStateList(arrayOf(checkedState, intArrayOf()), intArrayOf(0xFFF9EDD5.toInt(), OFF_MARK))
-            trackTintList = ColorStateList(arrayOf(checkedState, intArrayOf()), intArrayOf(0xFF1A1206.toInt(), BACKGROUND))
+            thumbTintList = ColorStateList(arrayOf(checkedState, intArrayOf()), intArrayOf(THUMB_ON, OFF_MARK))
+            trackTintList = ColorStateList(arrayOf(checkedState, intArrayOf()), intArrayOf(ON_ACCENT, BACKGROUND))
             // 回転などで作り直されたときに案内を始め直さないよう、初期値を入れてから listener を付ける。
             isChecked = Settings.enabled(this@MainActivity)
             setOnCheckedChangeListener(guideToggled)
@@ -168,7 +167,7 @@ class MainActivity : Activity() {
             text = "試しに鳴らす"
             isAllCaps = false
             stateListAnimator = null
-            setTextColor(0xFF1A1206.toInt())
+            setTextColor(ON_ACCENT)
             background = shape(ACCENT, 24)
             setOnClickListener { previewSpeaker.say(Reading.readingText(PREVIEW_TEXT)) }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) })
@@ -190,34 +189,6 @@ class MainActivity : Activity() {
         if (savedInstanceState == null && Settings.enabled(this)) {
             startGuide()
         }
-    }
-
-    private fun dp(value: Int) = Math.round(value * resources.displayMetrics.density)
-
-    private fun shape(fill: Int, radius: Int, strokeColor: Int = 0, strokeWidth: Int = 0, dashed: Boolean = false) =
-        GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = dp(radius).toFloat()
-            if (strokeWidth > 0) {
-                if (dashed) setStroke(dp(strokeWidth), strokeColor, dp(6).toFloat(), dp(4).toFloat())
-                else setStroke(dp(strokeWidth), strokeColor)
-            }
-        }
-
-    private fun cardParams() =
-        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(16) }
-
-    private fun card(title: String) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = shape(CARD, 20)
-        setPadding(dp(16), dp(16), dp(16), dp(8))
-        addView(TextView(context).apply {
-            text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(TEXT_HEADING)
-        })
     }
 
     private fun addRow(parent: LinearLayout, label: String, actionText: String?, onAction: (() -> Unit)?): Row {
@@ -261,12 +232,6 @@ class MainActivity : Activity() {
         return Row(mark, value, action)
     }
 
-    private fun addDivider(parent: LinearLayout) {
-        parent.addView(View(this).apply { setBackgroundColor(DIVIDER) }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(1),
-        ))
-    }
-
     // text が null のときは action の button を出す。
     private fun setRow(row: Row, mark: String, color: Int, text: String?) {
         row.mark.text = mark
@@ -287,8 +252,8 @@ class MainActivity : Activity() {
         if (enabled) {
             guideCard.background = shape(ACCENT, 20)
             guideCard.setPadding(dp(20), dp(20), dp(20), dp(20))
-            guideLabel.setTextColor(0xFF1A1206.toInt())
-            guideState.setTextColor(0xFF1A1206.toInt())
+            guideLabel.setTextColor(ON_ACCENT)
+            guideState.setTextColor(ON_ACCENT)
             guideState.text = "有効"
         } else {
             guideCard.background = shape(0xFF1B2230.toInt(), 20, 0xFF5A6679.toInt(), 2, dashed = true)
@@ -494,16 +459,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val VOLUME_MIN = 1.0f
-        val BACKGROUND = 0xFF0E1726.toInt()
-        val CARD = 0xFF16233A.toInt()
-        val DIVIDER = 0xFF26354F.toInt()
-        val ACCENT = 0xFFE3B274.toInt()
-        val TEXT = 0xFFE8ECF2.toInt()
-        val TEXT_SUB = 0xFFC3CCDA.toInt()
-        val TEXT_HEADING = 0xFFA9B5C7.toInt()
-        val GOOD = 0xFF8FD3A8.toInt()
-        val WARN = 0xFFF0B55A.toInt()
-        val OFF_MARK = 0xFF8E99AA.toInt()
         const val PREVIEW_TEXT = "音量の確認です。次の{SA|サービスエリア}まで5キロ。"
     }
 }
