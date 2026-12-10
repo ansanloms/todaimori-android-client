@@ -292,6 +292,7 @@ class ListenerEditActivity : Activity() {
             }
             if (result is ConversationResult.NotFound && opening) {
                 Listeners.removeByConversation(this, conversationId)
+                GuideService.instance?.scheduleHourly()
             }
             ui {
                 setBusy(false)
@@ -391,7 +392,10 @@ class ListenerEditActivity : Activity() {
             }
             // PUT が通ったなら、画面が閉じられていても端末に残す。
             val saved = status == 200 || status == 201
-            if (saved) Listeners.save(appContext, Listener(key, id, event, prompt))
+            if (saved) {
+                Listeners.save(appContext, Listener(key, id, event, prompt))
+                GuideService.instance?.scheduleHourly()
+            }
             ui {
                 setBusy(false)
                 if (saved) {
@@ -460,7 +464,10 @@ class ListenerEditActivity : Activity() {
             } catch (e: IOException) {
                 failure = "server につながらず、文脈を消せなかった"
             }
-            if (missing) Listeners.removeByConversation(this, id)
+            if (missing) {
+                Listeners.removeByConversation(this, id)
+                GuideService.instance?.scheduleHourly()
+            }
             ui {
                 setBusy(false)
                 when {
@@ -476,7 +483,10 @@ class ListenerEditActivity : Activity() {
         AlertDialog.Builder(this)
             .setMessage("このリスナを削除する。server の会話は消さない")
             .setPositiveButton("削除する") { _, _ ->
-                original?.let { Listeners.remove(this, it.key) }
+                original?.let {
+                    Listeners.remove(this, it.key)
+                    GuideService.instance?.scheduleHourly()
+                }
                 finish()
             }
             .setNegativeButton("やめる", null)
