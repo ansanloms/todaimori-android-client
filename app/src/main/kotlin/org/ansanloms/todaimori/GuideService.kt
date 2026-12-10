@@ -52,8 +52,11 @@ class GuideService : Service() {
                 buildNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
+            startRefused = false
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.w(TAG, "前面で起動できない", e)
+            startRefused = true
+            listener?.invoke()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -267,6 +270,9 @@ class GuideService : Service() {
         // 動いていないとき null。画面が読む。listener は worker の thread からも呼ばれる。
         @Volatile var current: String? = null
         @Volatile var listener: (() -> Unit)? = null
+
+        // 起動を拒まれたとき true。onDestroy が current を null に戻すので、current とは別に持つ。
+        @Volatile var startRefused: Boolean = false
 
         private const val TAG = "todaimori"
         private const val CHANNEL_ID = "guide"

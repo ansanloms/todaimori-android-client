@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var guideSwitch: Switch
     private lateinit var serverRow: Row
     private lateinit var bluetoothRow: Row
+    private lateinit var bluetoothPermissionRow: Row
     private lateinit var notificationRow: Row
     private lateinit var batteryRow: Row
 
@@ -126,6 +127,10 @@ class MainActivity : Activity() {
         serverRow = addRow(check, "server", null, null)
         addDivider(check)
         bluetoothRow = addRow(check, "Bluetooth の出力", null, null)
+        addDivider(check)
+        bluetoothPermissionRow = addRow(check, "Bluetooth の許可", "許可する") {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 0)
+        }
         addDivider(check)
         notificationRow = addRow(check, "通知の許可", "許可する") {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -296,6 +301,7 @@ class MainActivity : Activity() {
         val server = GuideService.current
         when {
             !enabled -> setRow(serverRow, "–", OFF_MARK, "つないでない")
+            GuideService.startRefused && server == null -> setRow(serverRow, "!", WARN, "起動できなかった")
             server == GuideService.STATE_WAITING -> setRow(serverRow, "✓", GOOD, server)
             else -> setRow(serverRow, "!", WARN, server ?: "接続中")
         }
@@ -303,6 +309,11 @@ class MainActivity : Activity() {
             setRow(bluetoothRow, "✓", GOOD, "あり")
         } else {
             setRow(bluetoothRow, "!", WARN, "なし")
+        }
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            setRow(bluetoothPermissionRow, "✓", GOOD, "あり")
+        } else {
+            setRow(bluetoothPermissionRow, "!", WARN, null)
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
             setRow(notificationRow, "✓", GOOD, "あり")
