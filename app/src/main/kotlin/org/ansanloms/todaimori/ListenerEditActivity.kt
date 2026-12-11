@@ -7,6 +7,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -38,6 +39,14 @@ class ListenerEditActivity : Activity() {
     private lateinit var clearButton: Button
     private lateinit var deleteButton: Button
     private lateinit var message: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var whenCard: LinearLayout
+    private lateinit var conversationCard: LinearLayout
+    private var bottom: LinearLayout? = null
+
+    // arrange が作った 2 列のコンテナ。狭いときは null。
+    private var columnsView: LinearLayout? = null
+    private var wide = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,10 +64,7 @@ class ListenerEditActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(28))
-        }
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
 
         val header = LinearLayout(this).apply {
@@ -91,7 +97,7 @@ class ListenerEditActivity : Activity() {
         addLabeled(when_, "出来事", eventSpinner)
         promptField = multiLine(4).apply { setText(existing?.prompt ?: "") }
         addLabeled(when_, "出来事が起きたときに送るプロンプト", promptField)
-        content.addView(when_, cardParams())
+        whenCard = when_
 
         val conversation = card("会話")
         idField = EditText(this).apply {
@@ -125,14 +131,13 @@ class ListenerEditActivity : Activity() {
         if (existing != null) {
             conversation.addView(reloadButton, buttonParams(44))
         }
-        content.addView(conversation, cardParams())
+        conversationCard = conversation
 
         message = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(WARN)
             visibility = View.GONE
         }
-        content.addView(message, cardParams())
 
         saveButton = Button(this).apply {
             text = "保存"
@@ -144,23 +149,64 @@ class ListenerEditActivity : Activity() {
             background = shape(ACCENT, 24)
             setOnClickListener { save() }
         }
-        content.addView(saveButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
-            topMargin = dp(16)
-        })
         clearButton = textButton("文脈を消す", TEXT_SUB) { confirmClear() }
         deleteButton = textButton("このリスナを削除", 0xFFF2A093.toInt()) { confirmDelete() }
         if (existing != null) {
-            val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            bottom.addView(clearButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
-            bottom.addView(deleteButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
-            content.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            })
+            bottom = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(clearButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+                addView(deleteButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(6) })
+            }
         }
-        setContentView(ScrollView(this).apply { addView(root) })
+        val initialWide = resources.configuration.isWide()
+        arrange(initialWide)
+        setContentView(ScrollView(this).apply {
+            addView(root)
+            onWideChanged(initialWide) { arrange(it) }
+        })
 
         refreshEnabled()
         if (existing != null) load(existing.conversationId, opening = true)
+    }
+
+    // 見出し行より下の札を、幅に応じて 1 列または 2 列に並べる。view は作り直さず付け替える。
+    // 作り直されない Activity なので、入力途中の内容を保つため作ってある view を付け替える。
+    private fun arrange(wide: Boolean) {
+        this.wide = wide
+        // 付け替えで外れるフォーカスを、付け直した後で戻す。
+        val focused = currentFocus
+        val parts = listOfNotNull(whenCard, conversationCard, message, saveButton, bottom)
+        parts.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        columnsView?.let { content.removeView(it) }
+        columnsView = null
+
+        val saveParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            topMargin = dp(16)
+        }
+        val bottomParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        }
+        promptField.minLines = if (wide) 8 else 4
+        systemPromptField.minLines = if (wide) 10 else 5
+        if (wide) {
+            content.setPadding(dp(24), dp(24), dp(24), dp(28))
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(whenCard, cardParams())
+            left.addView(message, cardParams())
+            left.addView(saveButton, saveParams)
+            bottom?.let { left.addView(it, bottomParams) }
+            right.addView(conversationCard, cardParams())
+            columnsView = columns(left, right).also { content.addView(it) }
+        } else {
+            content.setPadding(dp(16), dp(20), dp(16), dp(28))
+            content.addView(whenCard, cardParams())
+            content.addView(conversationCard, cardParams())
+            content.addView(message, cardParams())
+            content.addView(saveButton, saveParams)
+            bottom?.let { content.addView(it, bottomParams) }
+        }
+        focused?.requestFocus()
     }
 
     private fun adapterOf(items: List<String>) =
