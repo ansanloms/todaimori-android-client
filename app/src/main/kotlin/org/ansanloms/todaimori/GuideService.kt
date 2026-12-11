@@ -22,6 +22,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import org.json.JSONObject
 
 class GuideService : Service() {
@@ -39,6 +41,9 @@ class GuideService : Service() {
     private val pendingEvents = LinkedHashSet<Event>()
     private var connected = false
     private val sender = Thread({ runSender() }, "todaimori-sender")
+
+    // android:set-event の反映。SSE の受信 thread で PUT を待つと受信が止まるため別 thread にし、届いた順を保つ。
+    private val registrar = Executors.newSingleThreadExecutor { Thread(it, "todaimori-registrar") }
 
     // 時報の alarm の設定・取り消しと stopping の判定を直列にする。onDestroy の後に alarm が残らないようにする。
     private val alarmLock = Any()
@@ -157,6 +162,7 @@ class GuideService : Service() {
             senderLock.notifyAll()
         }
         sender.interrupt()
+        registrar.shutdownNow()
         worker?.interrupt()
         // 読み取りで止まっている thread は interrupt では抜けないため、接続を閉じて例外で抜けさせる。
         connection?.disconnect()
@@ -271,12 +277,21 @@ class GuideService : Service() {
     private fun ensureConversation() {
         val config = JSONObject().put("model", "haiku").put("effort", "low")
         try {
-            val code = Server.putConversation(BuildConfig.CONVERSATION_ID, config) {
-                connection = it
-                // PUT を出す前に止まっていたら、onOpen から例外で抜ける。
-                if (stopping) throw StoppedException()
+            for (id in listOf(BuildConfig.CONVERSATION_ID, SET_EVENT_CONVERSATION_ID)) {
+                val code = Server.putConversation(id, config) {
+                    connection = it
+                    // PUT を出す前に止まっていたら、onOpen から例外で抜ける。
+                    if (stopping) throw StoppedException()
+                }
+                if (code != 200 && code != 201) {
+                    // set-event の失敗で GET /events と android:guide の通知を止めない。
+                    if (id == SET_EVENT_CONVERSATION_ID) {
+                        Log.w(TAG, "PUT conversation を受け付けなかった: $id $code")
+                    } else {
+                        throw java.io.IOException("PUT conversation: $code")
+                    }
+                }
             }
-            if (code != 200 && code != 201) throw java.io.IOException("PUT conversation: $code")
         } catch (e: StoppedException) {
             return
         } finally {
@@ -344,7 +359,24 @@ class GuideService : Service() {
             val event = JSONObject(data)
             val id = event.getJSONObject("conversation").getString("id")
             when (event.getString("type")) {
-                "message.posted" -> if (id != BuildConfig.CONVERSATION_ID) return
+                "message.posted" -> when (id) {
+                    BuildConfig.CONVERSATION_ID -> {}
+                    SET_EVENT_CONVERSATION_ID -> {
+                        // 通知も読み上げもしない。
+                        val command = ListenerCommand.parse(event.getJSONObject("message").getString("text"))
+                        if (command == null) {
+                            Log.w(TAG, "set-event: 形式が合わないので捨てた")
+                        } else {
+                            try {
+                                registrar.execute { apply(command) }
+                            } catch (e: RejectedExecutionException) {
+                                // 停止中。
+                            }
+                        }
+                        return
+                    }
+                    else -> return
+                }
                 "message.created" -> if (Listeners.all(this).none { it.conversationId == id }) return
                 "failure" -> {
                     if (Listeners.all(this).any { it.conversationId == id }) {
@@ -364,6 +396,42 @@ class GuideService : Service() {
         Log.i(TAG, display)
         postMessage(display)
         speaker.say(Reading.readingText(text))
+    }
+
+    // registrar の thread で動く。connection は触らない (onOpen を渡さない)。
+    private fun apply(command: ListenerCommand) {
+        if (stopping) return
+        when (command) {
+            is ListenerCommand.Upsert -> {
+                val listener = command.listener
+                val config = command.config
+                if (config != null) {
+                    // 手動登録 (ListenerEditActivity) と揃える。
+                    if (!config.has("permissionMode")) config.put("permissionMode", "dontAsk")
+                    try {
+                        val code = Server.putConversation(listener.conversationId, config)
+                        if (code != 200 && code != 201) {
+                            Log.w(TAG, "set-event: 会話を作れなかったので保存しない: ${listener.conversationId} $code")
+                            return
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "set-event: 会話を作れなかったので保存しない: ${listener.conversationId}", e)
+                        return
+                    }
+                }
+                Listeners.save(this, listener)
+                Log.i(TAG, "set-event: 保存した: ${listener.key} ${listener.conversationId} ${listener.event}")
+            }
+            is ListenerCommand.Remove -> {
+                if (Listeners.remove(this, command.key)) {
+                    Log.i(TAG, "set-event: 消した: ${command.key}")
+                } else {
+                    Log.w(TAG, "set-event: 該当するリスナが無い: ${command.key}")
+                }
+            }
+        }
+        scheduleHourly()
+        GuideService.listener?.invoke()
     }
 
     private fun messageNotifications(manager: NotificationManager) =
@@ -451,6 +519,7 @@ class GuideService : Service() {
         @Volatile var startRefused: Boolean = false
 
         private const val TAG = "todaimori"
+        private const val SET_EVENT_CONVERSATION_ID = "android:set-event"
         private const val CHANNEL_ID = "guide"
         private const val NOTIFICATION_ID = 1
         private const val MESSAGE_CHANNEL_ID = "guide-messages"
