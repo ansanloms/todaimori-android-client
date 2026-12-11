@@ -154,6 +154,11 @@ class Speaker(private val context: Context) {
             ) {
                 return
             }
+            // チャイムと間の待ちの間に Bluetooth が切れる場合がある。
+            if (!hasBluetoothOutput(audioManager)) {
+                Log.w(TAG, "Bluetooth の出力が無いため捨てた")
+                return
+            }
             // この thread は Looper を持たないので、listener は main looper に届く。main thread は待たせない。
             player = MediaPlayer().apply {
                 setAudioAttributes(attributes)
@@ -217,7 +222,8 @@ class Speaker(private val context: Context) {
                     return false
                 }
             }
-            return false
+            // 声がチャイムに詰まって聞こえないよう、間をあける。
+            return done.await(CHIME_PAUSE_MILLIS, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
@@ -243,6 +249,7 @@ class Speaker(private val context: Context) {
         private const val CHIME_GAP_MILLIS = 5_000L
         private const val CHIME_POLL_MILLIS = 20L
         private const val CHIME_WAIT_LIMIT_MILLIS = 1_500L
+        private const val CHIME_PAUSE_MILLIS = 300L
         private const val SAMPLE_RATE = 44_100
         private const val CHIME_MAX_AMPLITUDE = 0.30
         private const val CHIME_ATTACK_SECONDS = 0.015
