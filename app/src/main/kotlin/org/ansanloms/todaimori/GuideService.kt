@@ -431,7 +431,7 @@ class GuideService : Service() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_anchor)
-            .setContentTitle(if (state.isEmpty()) "todaimori" else "todaimori: $state")
+            .setContentTitle("todaimori: ${state.ifEmpty { "接続済み" }}")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "停止", stop).build())
             .build()
