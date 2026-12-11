@@ -1,6 +1,7 @@
 package org.ansanloms.todaimori
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
@@ -35,6 +36,32 @@ fun Context.shape(fill: Int, radius: Int, strokeColor: Int = 0, strokeWidth: Int
 fun Context.cardParams() =
     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         .apply { topMargin = dp(16) }
+
+const val WIDE_MIN_DP = 600
+
+fun Configuration.isWide() = screenWidthDp >= WIDE_MIN_DP
+
+// 配置された幅で広い・狭いの区分を見て、変わったときだけ block を呼ぶ。折りたたみ端末では、作り直されない Activity の幅も変わる。
+fun View.onWideChanged(initial: Boolean, block: (Boolean) -> Unit) {
+    var current = initial
+    addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        val width = right - left
+        if (width == 0) return@addOnLayoutChangeListener
+        val wide = width / resources.displayMetrics.density >= WIDE_MIN_DP
+        if (wide == current) return@addOnLayoutChangeListener
+        current = wide
+        // 配置の途中で view を付け替えないよう、終わってから呼ぶ。
+        post { block(wide) }
+    }
+}
+
+fun Context.columns(left: LinearLayout, right: LinearLayout) = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+        marginStart = dp(32)
+    })
+}
 
 fun Context.card(title: String) = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL

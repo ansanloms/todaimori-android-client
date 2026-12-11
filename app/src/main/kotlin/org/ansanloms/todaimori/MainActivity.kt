@@ -16,6 +16,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -47,6 +48,17 @@ class MainActivity : Activity() {
     private lateinit var batteryRow: Row
     private lateinit var listenerRows: LinearLayout
 
+    private lateinit var content: LinearLayout
+    private lateinit var checkCard: LinearLayout
+    private lateinit var listenersCard: LinearLayout
+    private lateinit var voiceCard: LinearLayout
+    private lateinit var previewButton: Button
+    private lateinit var resetButton: Button
+
+    // arrange が作った 2 列と声の札のボタンの横並びのコンテナ。狭いときは null。
+    private var columnsView: LinearLayout? = null
+    private var buttonsView: LinearLayout? = null
+
     private val guideToggled = android.widget.CompoundButton.OnCheckedChangeListener { _, checked ->
         if (checked) {
             startGuide()
@@ -73,10 +85,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(20), dp(16), dp(28))
-        }
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content)
 
         val header = LinearLayout(this).apply {
@@ -121,7 +130,6 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener(guideToggled)
         }
         guideCard.addView(guideSwitch)
-        content.addView(guideCard, cardParams())
 
         val check = card("走行の前に確かめる")
         serverRow = addRow(check, "server", null, null)
@@ -144,7 +152,7 @@ class MainActivity : Activity() {
                 ),
             )
         }
-        content.addView(check, cardParams())
+        checkCard = check
 
         val listeners = card("イベントリスナ")
         listenerRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -161,7 +169,7 @@ class MainActivity : Activity() {
             topMargin = dp(8)
             bottomMargin = dp(8)
         })
-        content.addView(listeners, cardParams())
+        listenersCard = listeners
 
         val voice = card("声")
         addSpeakerPicker(voice)
@@ -181,15 +189,15 @@ class MainActivity : Activity() {
             voice, "抑揚", 0.0f, 0.1f, 20, 1,
             { Settings.intonationScale(this) }, { Settings.setIntonationScale(this, it) },
         )
-        voice.addView(Button(this).apply {
+        previewButton = Button(this).apply {
             text = "試しに鳴らす"
             isAllCaps = false
             stateListAnimator = null
             setTextColor(ON_ACCENT)
             background = shape(ACCENT, 24)
             setOnClickListener { previewSpeaker.say(Reading.readingText(PREVIEW_TEXT)) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) })
-        voice.addView(Button(this).apply {
+        }
+        resetButton = Button(this).apply {
             text = "声を初期値に戻す"
             isAllCaps = false
             stateListAnimator = null
@@ -199,14 +207,56 @@ class MainActivity : Activity() {
                 Settings.resetVoice(this@MainActivity)
                 recreate()
             }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
-        content.addView(voice, cardParams())
-        setContentView(ScrollView(this).apply { addView(root) })
+        }
+        voiceCard = voice
+        val initialWide = resources.configuration.isWide()
+        arrange(initialWide)
+        setContentView(ScrollView(this).apply {
+            addView(root)
+            onWideChanged(initialWide) { arrange(it) }
+        })
 
         // 回転や折りたたみで作り直されたときは始めない。「停止」した service が勝手に戻るため。
         if (savedInstanceState == null && Settings.enabled(this)) {
             startGuide()
         }
+    }
+
+    // 見出し行より下の札を、幅に応じて 1 列または 2 列に並べる。view は作り直さず付け替える。
+    private fun arrange(wide: Boolean) {
+        // 付け替えで外れるフォーカスを、付け直した後で戻す。
+        val focused = currentFocus
+        val cards = listOf(guideCard, checkCard, listenersCard, voiceCard)
+        (cards + previewButton + resetButton).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        columnsView?.let { content.removeView(it) }
+        columnsView = null
+        buttonsView?.let { voiceCard.removeView(it) }
+        buttonsView = null
+
+        if (wide) {
+            content.setPadding(dp(24), dp(24), dp(24), dp(28))
+            val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(guideCard, cardParams())
+            left.addView(checkCard, cardParams())
+            right.addView(listenersCard, cardParams())
+            right.addView(voiceCard, cardParams())
+            columnsView = columns(left, right).also { content.addView(it) }
+
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            buttons.addView(resetButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+            buttons.addView(previewButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+            voiceCard.addView(buttons, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            })
+            buttonsView = buttons
+        } else {
+            content.setPadding(dp(16), dp(20), dp(16), dp(28))
+            cards.forEach { content.addView(it, cardParams()) }
+            voiceCard.addView(previewButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(14) })
+            voiceCard.addView(resetButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(10) })
+        }
+        focused?.requestFocus()
     }
 
     private fun addRow(parent: LinearLayout, label: String, actionText: String?, onAction: (() -> Unit)?): Row {
