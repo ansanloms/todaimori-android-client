@@ -269,7 +269,7 @@ class ListenerEditActivity : Activity() {
 
     private fun idError(id: String): String? = when {
         id.isEmpty() -> "会話の id を入れてくれ"
-        id.length > 128 || !ID_PATTERN.matches(id) ->
+        !Listeners.isValidConversationId(id) ->
             "会話の id は英数字で始め、英数字と . _ : - だけの 128 文字以内にしてくれ"
         else -> null
     }
@@ -497,6 +497,5 @@ class ListenerEditActivity : Activity() {
         const val EXTRA_KEY = "key"
         private val MODELS = listOf("haiku", "sonnet", "opus")
         private val EFFORTS = listOf("low", "medium", "high")
-        private val ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     }
 }
