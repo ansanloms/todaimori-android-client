@@ -1,0 +1,2 @@
+# 無いと local.defaults.properties のダミーの URL で build される。
+/local.properties
