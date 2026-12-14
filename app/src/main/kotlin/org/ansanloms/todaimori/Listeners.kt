@@ -6,7 +6,6 @@ import org.json.JSONObject
 
 enum class Event(val label: String) {
     BLUETOOTH_CONNECTED("Bluetooth の音声機器をつないだ"),
-    HOURLY("時報"),
 }
 
 data class Listener(val key: String, val conversationId: String, val event: Event, val prompt: String)
