@@ -338,7 +338,6 @@ class ListenerEditActivity : Activity() {
             }
             if (result is ConversationResult.NotFound && opening) {
                 Listeners.removeByConversation(this, conversationId)
-                GuideService.instance?.scheduleHourly()
             }
             ui {
                 setBusy(false)
@@ -440,7 +439,6 @@ class ListenerEditActivity : Activity() {
             val saved = status == 200 || status == 201
             if (saved) {
                 Listeners.save(appContext, Listener(key, id, event, prompt))
-                GuideService.instance?.scheduleHourly()
             }
             ui {
                 setBusy(false)
@@ -512,7 +510,6 @@ class ListenerEditActivity : Activity() {
             }
             if (missing) {
                 Listeners.removeByConversation(this, id)
-                GuideService.instance?.scheduleHourly()
             }
             ui {
                 setBusy(false)
@@ -531,7 +528,6 @@ class ListenerEditActivity : Activity() {
             .setPositiveButton("削除する") { _, _ ->
                 original?.let {
                     Listeners.remove(this, it.key)
-                    GuideService.instance?.scheduleHourly()
                 }
                 finish()
             }

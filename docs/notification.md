@@ -17,8 +17,7 @@ app が通知する会話は 2 種類ある。固定の `android:guide` と、�
 
 - 会話は、利用者が画面でリスナを登録するときに決まる。id の欄には app が発行した値が入っており、利用者が書き換えられる。
 - 会話の設定 (`model`・`effort`・システムプロンプト) も同じ画面で決める。設定は server の会話が持ち、app の外からも書き換えられる。
-- 出来事が起きると、app はその出来事に登録されたリスナの会話へ、登録したプロンプトを入力として送る。出来事は Bluetooth の音声機器 (A2DP) をつないだことと、時報 (毎正時) の 2 つである。
-- app が時報を送るのは、下の「通知が届く期間」のあいだだけである。app が電池の最適化の対象のままだと、送る時刻が正時から最大 1 時間ほど遅れることがある。対象から外してあれば、正時に送る。
+- 出来事が起きると、app はその出来事に登録されたリスナの会話へ、登録したプロンプトを入力として送る。出来事は Bluetooth の音声機器 (A2DP) をつないだことである。
 - server との接続が切れているあいだに起きた出来事は、つなぎ直してから送る。理由: 先に送ると、応答のイベントを受け取れない。
 - 入力を送った会話が server に無いときは、app がそのリスナを端末から消す。ほかの失敗では消さず、入力も送り直さない。
 
@@ -27,13 +26,13 @@ app が通知する会話は 2 種類ある。固定の `android:guide` と、�
 - id は `android:set-event` で固定である。会話は app が用意する。server へつなぐたびに `PUT /conversations/android:set-event` を送る。
 - この会話の `message.posted` は通知も読み上げもしない。`message.text` を JSON として読み、イベントリスナを追加・更新・削除する。結果は logcat にだけ残す。
 - 1 通が 1 件の操作である。`message.text` の全体を JSON オブジェクトとして読む (前後の空白は除く。`{表示|よみ}` は展開しない)。
-  - 追加・更新: `{"op": "upsert", "key": "morning", "conversationId": "android:listener-morning", "event": "HOURLY", "prompt": "時刻を伝えろ", "config": {"model": "haiku", "effort": "low", "systemPrompt": "..."}}`
+  - 追加・更新: `{"op": "upsert", "key": "morning", "conversationId": "android:listener-morning", "event": "BLUETOOTH_CONNECTED", "prompt": "時刻を伝えろ", "config": {"model": "haiku", "effort": "low", "systemPrompt": "..."}}`
   - 削除: `{"op": "remove", "key": "morning"}`
 - 検証に 1 つでも外れたら、何も変えずに捨てる。
   - `op` は `upsert` か `remove`。
   - `key` は空でなく 128 文字以内。
   - `upsert` の `conversationId` は英数字で始まり、英数字と `.` `_` `:` `-` だけの 128 文字以内。
-  - `upsert` の `event` は `BLUETOOTH_CONNECTED` か `HOURLY`。
+  - `upsert` の `event` は `BLUETOOTH_CONNECTED`。
   - `upsert` の `prompt` は空白だけでない。
   - `config` は省略できる。あるなら JSON オブジェクト。
 - `upsert` に `config` があるときだけ、app が `PUT /conversations/{conversationId}` してから保存する。`config` が無ければ保存だけである。
