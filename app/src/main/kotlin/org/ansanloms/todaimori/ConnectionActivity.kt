@@ -1,6 +1,7 @@
 package org.ansanloms.todaimori
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
@@ -142,8 +143,14 @@ class ConnectionActivity : Activity() {
         val serverUrl = validate(server)
         val voicevoxUrl = validate(voicevox)
         if (serverUrl == null || voicevoxUrl == null) return
+        val serverChanged = serverUrl != Settings.serverUrl(this)
         Settings.setServerUrl(this, serverUrl)
         Settings.setVoicevoxUrl(this, voicevoxUrl)
+        // 起動中の service への start では繋ぎ直さないので、作り直す。
+        if (serverChanged && Settings.enabled(this)) {
+            stopService(Intent(this, GuideService::class.java))
+            GuideService.start(this)
+        }
         finish()
     }
 }

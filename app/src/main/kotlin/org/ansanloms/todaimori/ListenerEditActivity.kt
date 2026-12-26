@@ -303,9 +303,10 @@ class ListenerEditActivity : Activity() {
     private fun load(conversationId: String, opening: Boolean) {
         showMessage(null)
         setBusy(true)
+        val appContext = applicationContext
         Thread({
             val result = try {
-                Server.getConversation(conversationId)
+                Server.getConversation(appContext, conversationId)
             } catch (e: IOException) {
                 null
             }
@@ -372,7 +373,7 @@ class ListenerEditActivity : Activity() {
             // 読み込んでいない会話の設定を、札の値で上書きしない。
             if (id != loaded) {
                 val got = try {
-                    Server.getConversation(id)
+                    Server.getConversation(appContext, id)
                 } catch (e: IOException) {
                     null
                 }
@@ -404,7 +405,7 @@ class ListenerEditActivity : Activity() {
                 }
             }
             val status = try {
-                Server.putConversation(id, config)
+                Server.putConversation(appContext, id, config)
             } catch (e: IOException) {
                 -1
             }
@@ -441,22 +442,23 @@ class ListenerEditActivity : Activity() {
         val id = saved.conversationId
         showMessage(null)
         setBusy(true)
+        val appContext = applicationContext
         Thread({
             // 失敗した段階を文言に出す。DELETE より後は会話が消えたままになる。
             var failure: String? = null
             var missing = false
             try {
-                when (val got = Server.getConversation(id)) {
+                when (val got = Server.getConversation(appContext, id)) {
                     is ConversationResult.Found -> {
                         val deleted = try {
-                            Server.deleteConversation(id)
+                            Server.deleteConversation(appContext, id)
                         } catch (e: IOException) {
                             -1
                         }
                         if (deleted == 204 || deleted < 0) {
                             // 時間切れでも server では消えていることがある。同じ設定の PUT は、消えていなければ何も変えない。
                             val put = try {
-                                Server.putConversation(id, got.config)
+                                Server.putConversation(appContext, id, got.config)
                             } catch (e: IOException) {
                                 -1
                             }

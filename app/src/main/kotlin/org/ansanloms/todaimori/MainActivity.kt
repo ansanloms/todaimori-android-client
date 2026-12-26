@@ -66,7 +66,7 @@ class MainActivity : Activity() {
 
     private val guideToggled = android.widget.CompoundButton.OnCheckedChangeListener { _, checked ->
         if (checked) {
-            startGuide()
+            GuideService.start(this)
         } else {
             Settings.setEnabled(this, false)
             stopService(Intent(this, GuideService::class.java))
@@ -247,7 +247,7 @@ class MainActivity : Activity() {
 
         // 回転や折りたたみで作り直されたときは始めない。「停止」した service が勝手に戻るため。
         if (savedInstanceState == null && Settings.enabled(this)) {
-            startGuide()
+            GuideService.start(this)
         }
     }
 
@@ -493,12 +493,13 @@ class MainActivity : Activity() {
     private fun pruneListeners() {
         if (pruning) return
         pruning = true
+        val appContext = applicationContext
         Thread({
             var removed = false
             try {
                 Listeners.all(this).map { it.conversationId }.distinct().forEach { id ->
                     val result = try {
-                        Server.getConversation(id)
+                        Server.getConversation(appContext, id)
                     } catch (e: IOException) {
                         null
                     }
@@ -517,11 +518,6 @@ class MainActivity : Activity() {
                 }
             }
         }, "todaimori-listener-prune").start()
-    }
-
-    private fun startGuide() {
-        Settings.setEnabled(this, true)
-        startForegroundService(Intent(this, GuideService::class.java))
     }
 
     // SeekBar は整数なので、0〜steps を min + 段 * step に写す。保存する値は step の桁で丸め、加算の誤差を残さない。
@@ -562,6 +558,9 @@ class MainActivity : Activity() {
 
     private class Character(val name: String, val styles: List<Style>)
 
+    // 話者一覧の取得に使った URL。
+    private var speakersUrl = ""
+
     private fun addSpeakerPicker(root: LinearLayout) {
         val current = Settings.speaker(this)
         val label = TextView(this).apply {
@@ -574,6 +573,7 @@ class MainActivity : Activity() {
         root.addView(characterSpinner)
         root.addView(styleSpinner)
 
+        speakersUrl = Settings.voicevoxUrl(this)
         Thread({
             val characters = try {
                 fetchSpeakers()
@@ -594,7 +594,8 @@ class MainActivity : Activity() {
     }
 
     private fun fetchSpeakers(): List<Character> {
-        val conn = URL(BuildConfig.VOICEVOX_URL + "/speakers").openConnection() as HttpURLConnection
+        if (speakersUrl.isEmpty()) throw IOException("VOICEVOX の URL が未設定")
+        val conn = URL(speakersUrl + "/speakers").openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 30_000
@@ -620,6 +621,10 @@ class MainActivity : Activity() {
     private fun bindSpeakers(characters: List<Character>, current: Int, characterSpinner: Spinner, styleSpinner: Spinner) {
         var characterIndex = characters.indexOfFirst { c -> c.styles.any { it.id == current } }.coerceAtLeast(0)
         var styleIndex = characters[characterIndex].styles.indexOfFirst { it.id == current }.coerceAtLeast(0)
+        // 保存済みの ID が無い engine では合成に失敗する。表示する位置は選び直しても保存されないので、ここで保存する。
+        if (characters.none { c -> c.styles.any { it.id == current } }) {
+            Settings.setSpeaker(this, characters[characterIndex].styles[styleIndex].id)
+        }
 
         fun adapter(names: List<String>) =
             ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
@@ -666,6 +671,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // 話者一覧は onCreate でしか取得しないので、VOICEVOX の URL が変わったら作り直す。
+        if (Settings.voicevoxUrl(this) != speakersUrl) {
+            recreate()
+            return
+        }
         // listener は worker の thread から呼ばれる。
         GuideService.listener = {
             runOnUiThread {
