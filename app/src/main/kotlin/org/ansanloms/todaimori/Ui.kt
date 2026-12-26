@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -20,6 +21,8 @@ val WARN = 0xFFF0B55A.toInt()
 val OFF_MARK = 0xFF8E99AA.toInt()
 val ON_ACCENT = 0xFF1A1206.toInt()
 val THUMB_ON = 0xFFF9EDD5.toInt()
+val ERROR = 0xFFF2A093.toInt()
+val FIELD_STROKE = 0xFF3A4A66.toInt()
 
 fun Context.dp(value: Int) = Math.round(value * resources.displayMetrics.density)
 
@@ -79,4 +82,31 @@ fun Context.addDivider(parent: LinearLayout) {
     parent.addView(View(this).apply { setBackgroundColor(DIVIDER) }, LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, dp(1),
     ))
+}
+
+fun EditText.styleField(strokeColor: Int = FIELD_STROKE) {
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+    setTextColor(TEXT)
+    background = context.shape(BACKGROUND, 10, strokeColor, 1)
+    setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+}
+
+fun Context.fieldParams() =
+    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        .apply { topMargin = dp(12) }
+
+fun Context.labeled(label: String, field: View) = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    addView(TextView(context).apply {
+        text = label
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextColor(TEXT_SUB)
+    })
+    addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        topMargin = dp(4)
+    })
+}
+
+fun Context.addLabeled(parent: LinearLayout, label: String, field: View) {
+    parent.addView(labeled(label, field), fieldParams())
 }

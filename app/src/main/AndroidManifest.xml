@@ -28,6 +28,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="false" />
 
+        <activity
+            android:name=".ConnectionActivity"
+            android:theme="@style/Theme.Todaimori"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
+            android:exported="false" />
+
         <service
             android:name=".GuideService"
             android:exported="false"

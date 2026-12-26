@@ -1,6 +1,8 @@
 package org.ansanloms.todaimori
 
 import android.content.Context
+import java.net.URI
+import java.net.URISyntaxException
 
 // 画面で変える設定を SharedPreferences に持つ。
 object Settings {
@@ -11,6 +13,8 @@ object Settings {
     private const val KEY_SPEED_SCALE = "speedScale"
     private const val KEY_PITCH_SCALE = "pitchScale"
     private const val KEY_INTONATION_SCALE = "intonationScale"
+    private const val KEY_SERVER_URL = "serverUrl"
+    private const val KEY_VOICEVOX_URL = "voicevoxUrl"
     const val DEFAULT_VOLUME_SCALE = 2.0f
 
     private fun prefs(context: Context) = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -57,6 +61,30 @@ object Settings {
             .remove(KEY_PITCH_SCALE)
             .remove(KEY_INTONATION_SCALE)
             .apply()
+    }
+
+    fun serverUrl(context: Context): String = prefs(context).getString(KEY_SERVER_URL, null) ?: ""
+
+    fun setServerUrl(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_SERVER_URL, value).apply()
+    }
+
+    fun voicevoxUrl(context: Context): String = prefs(context).getString(KEY_VOICEVOX_URL, null) ?: ""
+
+    fun setVoicevoxUrl(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_VOICEVOX_URL, value).apply()
+    }
+
+    // 保存できる形にした URL を返す。空文字は未設定、受け付けない入力は null。
+    fun normalizeUrl(input: String): String? {
+        val url = input.trim().trimEnd('/')
+        if (url.isEmpty()) return ""
+        val uri = try {
+            URI(url)
+        } catch (e: URISyntaxException) {
+            return null
+        }
+        return url.takeIf { uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrEmpty() }
     }
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)

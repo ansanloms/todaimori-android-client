@@ -150,7 +150,7 @@ class ListenerEditActivity : Activity() {
             setOnClickListener { save() }
         }
         clearButton = textButton("文脈を消す", TEXT_SUB) { confirmClear() }
-        deleteButton = textButton("このリスナを削除", 0xFFF2A093.toInt()) { confirmDelete() }
+        deleteButton = textButton("このリスナを削除", ERROR) { confirmDelete() }
         if (existing != null) {
             bottom = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -221,13 +221,6 @@ class ListenerEditActivity : Activity() {
         spinner.setSelection(items.indexOf(value))
     }
 
-    private fun EditText.styleField() {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setTextColor(TEXT)
-        background = shape(BACKGROUND, 10, 0xFF3A4A66.toInt(), 1)
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-    }
-
     private fun multiLine(lines: Int) = EditText(this).apply {
         styleField()
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -235,31 +228,11 @@ class ListenerEditActivity : Activity() {
         gravity = Gravity.TOP
     }
 
-    private fun fieldParams() =
-        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(12) }
-
     private fun buttonParams(height: Int) =
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(height)).apply {
             topMargin = dp(12)
             bottomMargin = dp(8)
         }
-
-    private fun labeled(label: String, field: View) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(TextView(context).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(TEXT_SUB)
-        })
-        addView(field, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(4)
-        })
-    }
-
-    private fun addLabeled(parent: LinearLayout, label: String, field: View) {
-        parent.addView(labeled(label, field), fieldParams())
-    }
 
     private fun outlineButton(label: String, onClick: () -> Unit) = Button(this).apply {
         text = label

@@ -29,6 +29,7 @@ import android.widget.Switch
 import android.widget.TextView
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import org.json.JSONArray
 
@@ -42,6 +43,9 @@ class MainActivity : Activity() {
     private lateinit var guideState: TextView
     private lateinit var guideSwitch: Switch
     private lateinit var serverRow: Row
+    private lateinit var voicevoxRow: Row
+    private lateinit var serverHost: TextView
+    private lateinit var voicevoxHost: TextView
     private lateinit var bluetoothRow: Row
     private lateinit var bluetoothPermissionRow: Row
     private lateinit var notificationRow: Row
@@ -52,6 +56,7 @@ class MainActivity : Activity() {
     private lateinit var checkCard: LinearLayout
     private lateinit var listenersCard: LinearLayout
     private lateinit var voiceCard: LinearLayout
+    private lateinit var connectionCard: LinearLayout
     private lateinit var previewButton: Button
     private lateinit var resetButton: Button
 
@@ -132,7 +137,11 @@ class MainActivity : Activity() {
         guideCard.addView(guideSwitch)
 
         val check = card("走行の前に確かめる")
-        serverRow = addRow(check, "server", null, null)
+        serverRow = addRow(check, "server", "設定") { openConnection() }
+        serverRow.action?.contentDescription = "server の URL を設定する"
+        addDivider(check)
+        voicevoxRow = addRow(check, "VOICEVOX", "設定") { openConnection() }
+        voicevoxRow.action?.contentDescription = "VOICEVOX の URL を設定する"
         addDivider(check)
         bluetoothRow = addRow(check, "Bluetooth の出力", null, null)
         addDivider(check)
@@ -209,6 +218,26 @@ class MainActivity : Activity() {
             }
         }
         voiceCard = voice
+
+        val connection = card("接続先")
+        serverHost = addHostRow(connection, "server")
+        addDivider(connection)
+        voicevoxHost = addHostRow(connection, "VOICEVOX")
+        addDivider(connection)
+        connection.addView(Button(this).apply {
+            text = "変更"
+            isAllCaps = false
+            stateListAnimator = null
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(ACCENT)
+            background = shape(0, 22, ACCENT, 1)
+            setOnClickListener { openConnection() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(8)
+        })
+        connectionCard = connection
+
         val initialWide = resources.configuration.isWide()
         arrange(initialWide)
         setContentView(ScrollView(this).apply {
@@ -226,7 +255,7 @@ class MainActivity : Activity() {
     private fun arrange(wide: Boolean) {
         // 付け替えで外れるフォーカスを、付け直した後で戻す。
         val focused = currentFocus
-        val cards = listOf(guideCard, checkCard, listenersCard, voiceCard)
+        val cards = listOf(guideCard, checkCard, listenersCard, voiceCard, connectionCard)
         (cards + previewButton + resetButton).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         columnsView?.let { content.removeView(it) }
         columnsView = null
@@ -239,6 +268,7 @@ class MainActivity : Activity() {
             val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             left.addView(guideCard, cardParams())
             left.addView(checkCard, cardParams())
+            left.addView(connectionCard, cardParams())
             right.addView(listenersCard, cardParams())
             right.addView(voiceCard, cardParams())
             columnsView = columns(left, right).also { content.addView(it) }
@@ -295,18 +325,47 @@ class MainActivity : Activity() {
                 setOnClickListener { onAction?.invoke() }
             }
         }
-        if (action != null) row.addView(action)
+        if (action != null) {
+            row.addView(action, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = dp(12) })
+        }
         parent.addView(row)
         return Row(mark, value, action)
     }
 
-    // text が null のときは action の button を出す。
-    private fun setRow(row: Row, mark: String, color: Int, text: String?) {
+    private fun addHostRow(parent: LinearLayout, label: String): TextView {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(TEXT)
+        })
+        val value = TextView(this).apply {
+            gravity = Gravity.END
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(TEXT_SUB)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        row.addView(value, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        parent.addView(row)
+        return value
+    }
+
+    private fun openConnection() = startActivity(Intent(this, ConnectionActivity::class.java))
+
+    // showAction を省くと、text が null のときだけ action の button を出す。
+    private fun setRow(row: Row, mark: String, color: Int, text: String?, showAction: Boolean = text == null) {
         row.mark.text = mark
         row.mark.setTextColor(color)
         row.value.text = text ?: ""
         row.value.visibility = if (text != null) View.VISIBLE else View.GONE
-        row.action?.visibility = if (text == null) View.VISIBLE else View.GONE
+        row.action?.visibility = if (showAction) View.VISIBLE else View.GONE
     }
 
     private fun render() {
@@ -331,8 +390,18 @@ class MainActivity : Activity() {
             guideState.text = "無効"
         }
 
+        val serverUrl = Settings.serverUrl(this)
+        val voicevoxUrl = Settings.voicevoxUrl(this)
+        serverHost.text = hostText(serverUrl)
+        voicevoxHost.text = hostText(voicevoxUrl)
+        if (voicevoxUrl.isEmpty()) {
+            setRow(voicevoxRow, "!", WARN, "未設定", showAction = true)
+        } else {
+            setRow(voicevoxRow, "✓", GOOD, "設定済み", showAction = false)
+        }
         val server = GuideService.current
         when {
+            serverUrl.isEmpty() -> setRow(serverRow, "!", WARN, "未設定", showAction = true)
             !enabled -> setRow(serverRow, "–", OFF_MARK, "つないでない")
             GuideService.startRefused && server == null -> setRow(serverRow, "!", WARN, "起動できなかった")
             server == GuideService.STATE_WAITING -> setRow(serverRow, "✓", GOOD, server)
@@ -360,6 +429,8 @@ class MainActivity : Activity() {
             setRow(batteryRow, "!", WARN, null)
         }
     }
+
+    private fun hostText(url: String): String = if (url.isEmpty()) "未設定" else URI(url).host
 
     // 前回描いた一覧。同じなら作り直さない (押している途中の操作を取り消さないため)。
     private var renderedListeners: List<Listener>? = null
