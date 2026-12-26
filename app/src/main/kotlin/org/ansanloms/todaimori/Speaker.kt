@@ -108,7 +108,9 @@ class Speaker(private val context: Context) {
     }
 
     private fun post(path: String, body: ByteArray?): ByteArray {
-        val conn = URL(BuildConfig.VOICEVOX_URL + path).openConnection() as HttpURLConnection
+        val base = Settings.voicevoxUrl(context)
+        if (base.isEmpty()) throw IOException("VOICEVOX の URL が未設定")
+        val conn = URL(base + path).openConnection() as HttpURLConnection
         connection = conn
         try {
             // close が connection を見る前に stopping を立てた場合は、ここで自分で抜ける。

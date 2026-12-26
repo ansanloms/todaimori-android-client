@@ -45,7 +45,7 @@ app が通知する会話は 2 種類ある。固定の `android:guide` と、�
 - server への通信に認証が無い。この会話に投稿できる者は、端末から定期的に送られるプロンプトを登録できる。
 - `config` を付けずに、server に無い会話を指す `upsert` を送ると、「イベントリスナの会話」のとおり、入力を送った時点で app がそのリスナを消す。
 
-server の URL は `local.properties` の `todaimori.serverUrl` で決まる。
+server の URL は app の「接続先」の設定で決まる。
 
 ## 通知するイベント
 

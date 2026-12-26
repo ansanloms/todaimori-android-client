@@ -1,5 +1,7 @@
 package org.ansanloms.todaimori
 
+import android.content.Context
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
@@ -23,8 +25,14 @@ sealed class InputResult {
 object Server {
     private const val TIMEOUT_MILLIS = 10_000
 
-    fun putConversation(id: String, config: JSONObject, onOpen: (HttpURLConnection) -> Unit = {}): Int {
-        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id").openConnection() as HttpURLConnection
+    private fun url(context: Context, path: String): URL {
+        val base = Settings.serverUrl(context)
+        if (base.isEmpty()) throw IOException("server の URL が未設定")
+        return URL(base + path)
+    }
+
+    fun putConversation(context: Context, id: String, config: JSONObject, onOpen: (HttpURLConnection) -> Unit = {}): Int {
+        val conn = url(context, "/conversations/$id").openConnection() as HttpURLConnection
         try {
             onOpen(conn)
             conn.requestMethod = "PUT"
@@ -41,8 +49,8 @@ object Server {
         }
     }
 
-    fun getConversation(id: String): ConversationResult {
-        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id").openConnection() as HttpURLConnection
+    fun getConversation(context: Context, id: String): ConversationResult {
+        val conn = url(context, "/conversations/$id").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MILLIS
@@ -70,8 +78,8 @@ object Server {
         false
     }
 
-    fun postInput(id: String, text: String): InputResult {
-        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id/inputs").openConnection() as HttpURLConnection
+    fun postInput(context: Context, id: String, text: String): InputResult {
+        val conn = url(context, "/conversations/$id/inputs").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = TIMEOUT_MILLIS
@@ -92,8 +100,8 @@ object Server {
         }
     }
 
-    fun deleteConversation(id: String): Int {
-        val conn = URL("${BuildConfig.SERVER_URL}/conversations/$id").openConnection() as HttpURLConnection
+    fun deleteConversation(context: Context, id: String): Int {
+        val conn = url(context, "/conversations/$id").openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "DELETE"
             conn.connectTimeout = TIMEOUT_MILLIS

@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
@@ -135,7 +136,7 @@ class GuideService : Service() {
             for (listener in Listeners.all(this).filter { it.event == event }) {
                 if (stopping) return
                 try {
-                    when (val result = Server.postInput(listener.conversationId, listener.prompt)) {
+                    when (val result = Server.postInput(this, listener.conversationId, listener.prompt)) {
                         InputResult.Accepted -> {}
                         InputResult.NotFound -> {
                             if (stopping) return
@@ -157,6 +158,11 @@ class GuideService : Service() {
 
     private fun run() {
         while (!stopping) {
+            if (Settings.serverUrl(this).isEmpty()) {
+                update("server の URL が未設定")
+                if (!waitRetry()) return
+                continue
+            }
             try {
                 update("接続中")
                 ensureConversation()
@@ -170,11 +176,18 @@ class GuideService : Service() {
             update("再接続待ち")
             if (stopping) return
             Log.i(TAG, "SSE: ${RETRY_MILLIS / 1000} 秒後に張り直す")
-            try {
-                Thread.sleep(RETRY_MILLIS)
-            } catch (e: InterruptedException) {
-                return
-            }
+            if (!waitRetry()) return
+        }
+    }
+
+    // 停止で待ちを抜けたときは false。
+    private fun waitRetry(): Boolean {
+        if (stopping) return false
+        return try {
+            Thread.sleep(RETRY_MILLIS)
+            true
+        } catch (e: InterruptedException) {
+            false
         }
     }
 
@@ -183,7 +196,7 @@ class GuideService : Service() {
         val config = JSONObject().put("model", "haiku").put("effort", "low")
         try {
             for (id in listOf(BuildConfig.CONVERSATION_ID, SET_EVENT_CONVERSATION_ID)) {
-                val code = Server.putConversation(id, config) {
+                val code = Server.putConversation(this, id, config) {
                     connection = it
                     // PUT を出す前に止まっていたら、onOpen から例外で抜ける。
                     if (stopping) throw StoppedException()
@@ -207,7 +220,7 @@ class GuideService : Service() {
     private class StoppedException : RuntimeException()
 
     private fun receive() {
-        val conn = URL("${BuildConfig.SERVER_URL}/events").openConnection() as HttpURLConnection
+        val conn = URL("${Settings.serverUrl(this)}/events").openConnection() as HttpURLConnection
         connection = conn
         try {
             // onDestroy が connection を見る前に stopping を立てた場合は、ここで自分で閉じる。
@@ -314,7 +327,7 @@ class GuideService : Service() {
                     // 手動登録 (ListenerEditActivity) と揃える。
                     if (!config.has("permissionMode")) config.put("permissionMode", "dontAsk")
                     try {
-                        val code = Server.putConversation(listener.conversationId, config)
+                        val code = Server.putConversation(this, listener.conversationId, config)
                         if (code != 200 && code != 201) {
                             Log.w(TAG, "set-event: 会話を作れなかったので保存しない: ${listener.conversationId} $code")
                             return
@@ -439,5 +452,10 @@ class GuideService : Service() {
         private const val RETRY_MILLIS = 5_000L
         // server の keep-alive は 15 秒ごと。1 回分の遅れが見えるよう 20 秒にする。
         private const val GAP_LOG_MILLIS = 20_000L
+
+        fun start(context: Context) {
+            Settings.setEnabled(context, true)
+            context.startForegroundService(Intent(context, GuideService::class.java))
+        }
     }
 }
